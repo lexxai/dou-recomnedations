@@ -6,7 +6,6 @@ from chromadb.utils import embedding_functions
 from pathlib import Path
 import logging
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
@@ -33,6 +32,7 @@ class EmbeddingService:
         """
         self.model_name = model_name
         self.model = None
+        self.embedding_function = None
         self.collection_name = collection_name
 
         # Initialize persistent directory
@@ -61,11 +61,12 @@ class EmbeddingService:
         # embedding_function = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
         #     api_key="YOUR_GOOGLE_API_KEY"
         # )
-        embedding_function = embedding_functions.OllamaEmbeddingFunction(
+        self.embedding_function = embedding_functions.OllamaEmbeddingFunction(
             url="http://localhost:11434",
             model_name=model_name
         )
 
+        # DANGER!!!  IT DELETES ALL DATA OF CHUNKS
         # try:
         #     self.client.delete_collection(name=collection_name)
         #     print(f"Deleted old collection: {collection_name}")
@@ -73,11 +74,18 @@ class EmbeddingService:
         #     ...  # Collection didn't exist, that's fine
 
         # Create or get collection
-        self.collection = self.client.get_or_create_collection(
-            name=collection_name,
-            metadata={"hnsw:space": "cosine"},
-            embedding_function=embedding_function
-        )
+        if self.embedding_function is not None:
+            self.collection = self.client.get_or_create_collection(
+                name=collection_name,
+                metadata={"hnsw:space": "cosine"},
+                embedding_function=self.embedding_function
+            )
+        else:
+            # Built ONXX  "all-MiniLM-L6-v2" - 384 model
+            self.collection = self.client.get_or_create_collection(
+                name=collection_name,
+                metadata={"hnsw:space": "cosine"}
+            )
 
         logger.info(f"Embedding dimension: {self.embedding_dimension}")
 
@@ -93,6 +101,9 @@ class EmbeddingService:
         """
         if self.model:
             return self.model.encode(texts, convert_to_numpy=True, normalize_embeddings=True).tolist()
+        elif self.embedding_function is not None:
+            result = self.embedding_function(texts)
+            return result #noqa
         return []
 
     def ingest_chunks(self, chunks: List[Dict[str, Any]]):
@@ -185,13 +196,20 @@ class EmbeddingService:
             Dictionary with 'documents', 'metadatas', and 'distances'
         """
         query_embedding = self.get_embeddings([query_text])[0]
+        if len(query_embedding):
+            results = self.collection.query(
+                query_embeddings=[query_embedding],
+                n_results=n_results,
+                where=where
+            )
+        else:
+            results = self.collection.query(
+                query_texts=[query_text],
+                n_results=n_results,
+                where=where
+            )
 
-        results = self.collection.query(
-            # query_texts=[query_text],
-            query_embeddings=[query_embedding],
-            n_results=n_results,
-            where=where
-        )
+        logger.info(f"Query {results=}")
 
         return {
             "documents": results["documents"][0] if results["documents"] else [],

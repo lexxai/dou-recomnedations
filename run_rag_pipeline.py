@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Entry point script for the RAG pipeline."""
 import argparse
+import logging
 import sys
+from logging import getLogger
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -12,6 +14,8 @@ load_dotenv()
 sys.path.insert(0, str(Path(__file__).parent))
 
 from src.orchestrator import RAGOrchestrator
+
+logger = getLogger(__name__)
 
 
 def main():
@@ -95,6 +99,9 @@ def main():
 
     args = parser.parse_args()
 
+    logging.basicConfig(level=logging.DEBUG)
+    logger.setLevel(logging.DEBUG)
+
     # Check if at least one mode is specified
     if not args.test and not args.calibrate and not args.build_only:
         parser.print_help()
@@ -121,6 +128,8 @@ def main():
 
     # Build index if needed
     try:
+        if orchestrator.embedding_service is None:
+            raise RuntimeError("embedding_service not ready")
         collection_size = orchestrator.embedding_service.get_collection_size()
         if collection_size > 0:
             print(f"Using existing index with {collection_size} chunks")
