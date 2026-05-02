@@ -13,10 +13,10 @@ except ImportError:
     OPENAI_AVAILABLE = False
 
 try:
-    from google import genai
+    from google.genai import Client as GenAI_Client
     GEMINI_AVAILABLE = True
 except ImportError:
-    genai = None
+    GenAI_Client = None
     GEMINI_AVAILABLE = False
 
 logging.basicConfig(level=logging.INFO)
@@ -53,6 +53,7 @@ class Generator:
         self.model = model
         self.temperature = temperature
         self.provider = provider.lower()
+        self.client = None
 
         if self.provider == "openai":
             if not OPENAI_AVAILABLE:
@@ -78,7 +79,7 @@ class Generator:
             if not api_key:
                 raise ValueError("Gemini API key not provided. Set GEMINI_API_KEY environment variable")
 
-            self.client = genai.Client(api_key=api_key)
+            self.client = GenAI_Client(api_key=api_key)
 
         else:
             raise ValueError(f"Unsupported provider: {provider}. Use 'openai' or 'gemini'")
@@ -166,13 +167,14 @@ Examples of correct answers:
             elif self.provider == "gemini":
                 # Gemini doesn't support structured output directly, so we use JSON mode
                 # First, create a response schema
+
                 response = self.client.models.generate_content(
                     model=self.model,
                     contents=user_prompt,
-                    generation_config={
+                    config={  # Note: in new SDK, use 'config' or direct params
                         "temperature": self.temperature,
                         "response_mime_type": "application/json",
-                        "response_schema": Answer
+                        "response_schema": Answer,
                     }
                 )
 
