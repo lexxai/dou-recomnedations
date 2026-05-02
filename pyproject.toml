@@ -1,0 +1,19 @@
+[project]
+name = "dou-recomnedations"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "ipykernel>=7.2.0",
+    "jupyterlab",
+    "matplotlib",
+    "pandas",
+    "langchain>=0.1.0",
+    "langchain-community>=0.0.20",
+    "chromadb>=0.4.0",
+    "sentence-transformers>=2.2.0",
+    "openai>=1.3.0",
+    "pydantic>=2.0.0",
+    "instructor>=1.0.0",
+    "numpy>=1.24.0",
+    "google-genai>=0.1.0",
+]
