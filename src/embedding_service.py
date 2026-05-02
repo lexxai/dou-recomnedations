@@ -2,7 +2,7 @@
 from typing import List, Dict, Any, Optional
 import chromadb
 from chromadb.utils import embedding_functions
-from sentence_transformers import SentenceTransformer
+
 from pathlib import Path
 import logging
 
@@ -15,8 +15,9 @@ class EmbeddingService:
 
     def __init__(
         self,
-        model_name: str = "all-MiniLM-L6-v2",
+        # model_name: str = "all-MiniLM-L6-v2",
         # model_name: str = "paraphrase-multilingual-MiniLM-L12-v2",
+        model_name: str = "paraphrase-multilingual:latest",
         collection_name: str = "dou_articles",
         persist_directory: str = None,
         device: str = "cpu"
@@ -48,24 +49,34 @@ class EmbeddingService:
 
         # Initialize Sentence Transformer model
         logger.info(f"Loading model: {model_name}")
-        self.model = SentenceTransformer(model_name, device=device)
+        # from sentence_transformers import SentenceTransformer
+        # self.model = SentenceTransformer(model_name, device=device)
 
-        self.embedding_dimension = self.model.get_embedding_dimension()
-        # self.embedding_dimension = 384 # ChromaDB internally
+        # self.embedding_dimension = self.model.get_embedding_dimension()
+        self.embedding_dimension = 384 # ChromaDB internally
 
-        huggingface_ef = embedding_functions.SentenceTransformerEmbeddingFunction(
-            model_name=model_name
-        )
-        # google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
+        # embedding_function = embedding_functions.SentenceTransformerEmbeddingFunction(
+        #     model_name=model_name
+        # )
+        # embedding_function = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
         #     api_key="YOUR_GOOGLE_API_KEY"
         # )
+        embedding_function = embedding_functions.OllamaEmbeddingFunction(
+            url="http://localhost:11434",
+            model_name=model_name
+        )
+
+        # try:
+        #     self.client.delete_collection(name=collection_name)
+        #     print(f"Deleted old collection: {collection_name}")
+        # except:
+        #     ...  # Collection didn't exist, that's fine
 
         # Create or get collection
         self.collection = self.client.get_or_create_collection(
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
-            embedding_function=huggingface_ef
-            # ## (uses default ONNX MiniLM by default)
+            embedding_function=embedding_function
         )
 
         logger.info(f"Embedding dimension: {self.embedding_dimension}")
@@ -95,20 +106,56 @@ class EmbeddingService:
             logger.warning("No chunks to ingest")
             return
 
-        texts = [chunk["text"] for chunk in chunks]
-        metadatas = [chunk.get("metadata", {}) for chunk in chunks]
-        ids = [f"chunk_{i}" for i in range(len(chunks))]
+    def ingest_chunks(self, chunks: List[Dict[str, Any]], batch_size: int = 1000):
+        """
+        Ingest chunks into the vector database in batches.
 
-        logger.info(f"Ingesting {len(chunks)} chunks into ChromaDB")
-        logger.info(f"collection add {texts[:100]=}")
-        logger.info(f"collection add {ids[:100]=}")
-        logger.info(f"collection add {metadatas[:100]=}")
+        Args:
+            chunks: List of dictionaries with 'text' and 'metadata' keys
+            batch_size: The maximum number of chunks to process in a single batch.
+        """
+        if not chunks:
+            logger.warning("No chunks to ingest")
+            return
 
-        self.collection.add(
-            documents=texts,
-            metadatas=metadatas,
-            ids=ids
-        )
+        total_chunks = len(chunks)
+        logger.info(f"Starting ingestion of {total_chunks} chunks into ChromaDB with batch size {batch_size}.")
+
+        batches = [chunks[i:i + batch_size] for i in range(0, total_chunks, batch_size)]
+        total_ingested = 0
+
+        for i, batch in enumerate(batches):
+            batch_size_actual = len(batch)
+
+            # Extract data for the current batch
+            texts = [chunk["text"] for chunk in batch]
+            metadatas = [chunk.get("metadata", {}) for chunk in batch]
+
+            # Generate IDs, ensuring global uniqueness across batches
+            # The ID must be unique across all chunks in the entire dataset.
+            start_index = total_ingested
+            ids = [f"chunk_{start_index + j}" for j in range(batch_size_actual)]
+
+            logger.info(
+                f"Processing batch {i + 1}/{len(batches)}: {batch_size_actual} chunks (Total: {start_index + batch_size_actual}/{total_chunks})")
+            logger.debug(f"collection add texts[:2]: {texts[:2]}")
+            logger.debug(f"collection add ids[:2]: {ids[:2]}")
+            logger.debug(f"collection add metadatas[:2]: {metadatas[:2]}")
+
+            try:
+                self.collection.add(
+                    documents=texts,
+                    metadatas=metadatas,
+                    ids=ids
+                )
+                logger.info(f"Successfully added batch {i + 1} of {batch_size_actual} chunks.")
+            except Exception as e:
+                logger.error(f"Error adding batch {i + 1}: {e}")
+                # Depending on the error, you might want to break or continue
+
+            total_ingested += batch_size_actual
+
+        logger.info(f"Successfully completed ingestion of {total_ingested} chunks.")
 
         logger.info(f"Successfully ingested {len(chunks)} chunks")
 

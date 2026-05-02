@@ -9,8 +9,8 @@ class TextChunker:
 
     def __init__(
         self,
-        chunk_size: int = 512,
-        chunk_overlap: int = 51,
+        chunk_size: int = 400,
+        chunk_overlap: int = 40,
         separators: List[str] = None,
         normalize: bool = True
     ):
