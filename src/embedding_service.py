@@ -209,13 +209,16 @@ class EmbeddingService:
                 where=where
             )
 
-        logger.info(f"Query {results=}")
+        # logger.info(f"Query {results=}")
 
-        return {
-            "documents": results["documents"][0] if results["documents"] else [],
-            "metadatas": results["metadatas"][0] if results["metadatas"] else [],
-            "distances": results["distances"][0] if results["distances"] else []
+        respopnse = {
+            "documents": results["documents"][0] if results.get("documents") else [],
+            "metadatas": results["metadatas"][0] if results.get("metadatas") else [],
+            "distances": results["distances"][0] if results.get("distances") else []
         }
+        # logger.info(f"Query {respopnse=}")
+
+        return respopnse
 
     def get_relevant_context(
         self,
@@ -251,7 +254,8 @@ class EmbeddingService:
 
         output = {
             "context": context,
-            "source_urls": source_urls
+            "source_urls": source_urls,
+            "metadatas":  metadatas
         }
 
         return output

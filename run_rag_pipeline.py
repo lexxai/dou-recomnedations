@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from src.orchestrator import RAGOrchestrator
 
-logger = getLogger(__name__)
 
 
 def main():
@@ -98,6 +97,8 @@ def main():
     )
 
     args = parser.parse_args()
+
+    logger = __import__("logging").getLogger(__name__)
 
     logging.basicConfig(level=logging.DEBUG)
     logger.setLevel(logging.DEBUG)
