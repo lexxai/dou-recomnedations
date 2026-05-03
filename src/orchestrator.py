@@ -68,7 +68,7 @@ class RAGOrchestrator:
         else:
             self.chunker = chunker
 
-        if reranker is None:
+        if reranker is None and self.use_reranker:
             self.reranker = Reranker()
         else:
             self.reranker = reranker

@@ -1,4 +1,7 @@
 """Generator for constrained LLM output."""
+
+import random
+from time import sleep
 from typing import Dict, Any, Optional, List
 
 from dotenv import load_dotenv
@@ -7,6 +10,7 @@ import logging
 
 try:
     from openai import OpenAI
+
     OPENAI_AVAILABLE = True
 except ImportError:
     OpenAI = None
@@ -14,6 +18,8 @@ except ImportError:
 
 try:
     from google.genai import Client as GenAI_Client
+    from google.genai import errors as GenAI_errors
+
     GEMINI_AVAILABLE = True
 except ImportError:
     GenAI_Client = None
@@ -23,9 +29,9 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-
 class Answer(BaseModel):
     """Structured answer for sub-questions."""
+
     c1: str = Field(description="Answer for sub-question 1")
     c2: str = Field(description="Answer for sub-question 2")
     c3: str = Field(description="Answer for sub-question 3")
@@ -39,7 +45,7 @@ class Generator:
         api_key: Optional[str] = None,
         model: str = "gemini-3.1-flash-lite-preview",
         temperature: float = 0.0,
-        provider: str = "gemini"
+        provider: str = "gemini",
     ):
         """
         Initialize generator.
@@ -57,32 +63,44 @@ class Generator:
 
         if self.provider == "openai":
             if not OPENAI_AVAILABLE:
-                raise ImportError("OpenAI library not available. Install with: pip install openai")
+                raise ImportError(
+                    "OpenAI library not available. Install with: pip install openai"
+                )
 
             if api_key is None:
                 import os
+
                 api_key = os.getenv("OPENAI_API_KEY")
 
             if not api_key:
-                raise ValueError("OpenAI API key not provided. Set OPENAI_API_KEY environment variable")
+                raise ValueError(
+                    "OpenAI API key not provided. Set OPENAI_API_KEY environment variable"
+                )
 
             self.client = OpenAI(api_key=api_key)
 
         elif self.provider == "gemini":
             if not GEMINI_AVAILABLE:
-                raise ImportError("Google Generative AI library not available. Install with: pip install google-genai")
+                raise ImportError(
+                    "Google Generative AI library not available. Install with: pip install google-genai"
+                )
 
             if api_key is None:
                 import os
+
                 api_key = os.getenv("GEMINI_API_KEY")
 
             if not api_key:
-                raise ValueError("Gemini API key not provided. Set GEMINI_API_KEY environment variable")
+                raise ValueError(
+                    "Gemini API key not provided. Set GEMINI_API_KEY environment variable"
+                )
 
             self.client = GenAI_Client(api_key=api_key)
 
         else:
-            raise ValueError(f"Unsupported provider: {provider}. Use 'openai' or 'gemini'")
+            raise ValueError(
+                f"Unsupported provider: {provider}. Use 'openai' or 'gemini'"
+            )
 
         logger.info(f"Generator initialized with {self.provider} model: {model}")
 
@@ -91,7 +109,7 @@ class Generator:
         query: str,
         subquestions: Dict[str, str],
         context: List[str],
-        system_prompt: Optional[str] = None
+        system_prompt: Optional[str] = None,
     ) -> Answer:
         """
         Generate three atomic answers from retrieved context.
@@ -113,7 +131,11 @@ class Generator:
         context_text = "\n\n".join(context[:10])  # Limit to first 10 chunks
 
         # Build subquestion strings
-        subq_list = [f"c1: {subquestions.get('c1', '')}", f"c2: {subquestions.get('c2', '')}", f"c3: {subquestions.get('c3', '')}"]
+        subq_list = [
+            f"c1: {subquestions.get('c1', '')}",
+            f"c2: {subquestions.get('c2', '')}",
+            f"c3: {subquestions.get('c3', '')}",
+        ]
         subquestion_text = "\n".join(subq_list)
 
         # Default system prompt
@@ -156,10 +178,10 @@ Examples of correct answers:
                     model=self.model,
                     messages=[
                         {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt}
+                        {"role": "user", "content": user_prompt},
                     ],
                     response_format=Answer,
-                    temperature=self.temperature
+                    temperature=self.temperature,
                 )
 
                 result = response.choices[0].message.parsed
@@ -167,22 +189,60 @@ Examples of correct answers:
             elif self.provider == "gemini":
                 # Gemini doesn't support structured output directly, so we use JSON mode
                 # First, create a response schema
+                retry_count = 0
+                max_retries = 30
+                sleep(2)
+                while True:
+                    try:
+                        response = self.client.models.generate_content(
+                            model=self.model,
+                            contents=user_prompt,
+                            config={  # Note: in new SDK, use 'config' or direct params
+                                "system_instruction": system_prompt,
+                                "temperature": self.temperature,
+                                "response_mime_type": "application/json",
+                                "response_schema": Answer,
+                            },
+                        )
+                        break
+                    except GenAI_errors.ClientError as e:
+                        code_error = e.code
+                        if code_error == 429:
+                            # This catches the 429 error
+                            retry_count += 1
+                            if retry_count > max_retries:
+                                raise Exception("Max retries exceeded for 429 error.")
 
-                response = self.client.models.generate_content(
-                    model=self.model,
-                    contents=user_prompt,
-                    config={  # Note: in new SDK, use 'config' or direct params
-                        "temperature": self.temperature,
-                        "response_mime_type": "application/json",
-                        "response_schema": Answer,
-                    }
-                )
+                            # Exponential backoff: 2^retry_count + random jitter
+                            # e.g., 2s, 4s, 8s, 16s...
+                            sleep_time = (4**retry_count) + random.uniform(0, 1)
+                            # sleep_time = 4.5
+                            print(
+                                f"Rate limit hit. Retrying in {sleep_time:.2f} seconds..."
+                            )
+                            sleep(sleep_time)
+                        else:
+                            # Exponential backoff: 2^retry_count + random jitter
+                            # e.g., 2s, 4s, 8s, 16s...
+                            sleep_time = (2**retry_count) + random.uniform(0, 1)
+                            print(
+                                f"An unexpected error occurred: {e} code {code_error}. Retrying in {sleep_time:.2f} seconds..."
+                            )
+                            sleep(sleep_time)
+
+                    except Exception as e:
+                        # Handle other unexpected errors (e.g., connection errors)
+                        print(f"An unexpected error occurred: {e}")
+                        raise e
 
                 result_text = response.text
                 import json
+
                 result = Answer(**json.loads(result_text))
 
-            logger.info(f"Generated answers: c1={result.c1}, c2={result.c2}, c3={result.c3}")
+            logger.info(
+                f"Generated answers: c1={result.c1}, c2={result.c2}, c3={result.c3}"
+            )
             return result
 
         except Exception as e:
@@ -194,7 +254,7 @@ Examples of correct answers:
         query: str,
         subquestions: Dict[str, str],
         context: List[str],
-        strict: bool = True
+        strict: bool = True,
     ) -> Answer:
         """
         Generate answers with optional strict validation.
@@ -227,6 +287,7 @@ Examples of correct answers:
         Returns:
             Validated answer object
         """
+
         def validate_single_answer(text: str, question: str) -> str:
             """Validate and clean a single answer."""
             if not text or text.strip() == "":
@@ -236,18 +297,30 @@ Examples of correct answers:
 
             # Check for invalid patterns
             invalid_patterns = [
-                "is", "are", "the", "a", "an",
-                "I think", "I believe",
-                "It appears", "It seems",
-                "likely", "probably",
-                "because", "due to",
-                "in the", "in a",
-                "from the", "from a"
+                "is",
+                "are",
+                "the",
+                "a",
+                "an",
+                "I think",
+                "I believe",
+                "It appears",
+                "It seems",
+                "likely",
+                "probably",
+                "because",
+                "due to",
+                "in the",
+                "in a",
+                "from the",
+                "from a",
             ]
 
             for pattern in invalid_patterns:
                 if pattern in text.lower():
-                    logger.warning(f"Removed invalid pattern '{pattern}' from answer: {text}")
+                    logger.warning(
+                        f"Removed invalid pattern '{pattern}' from answer: {text}"
+                    )
                     # Remove the pattern and trim
                     text = text.lower().replace(pattern, "").strip()
 
@@ -282,7 +355,7 @@ Examples of correct answers:
         validated_answer = Answer(
             c1=validate_single_answer(answer.c1, subquestions.get("c1", "")),
             c2=validate_single_answer(answer.c2, subquestions.get("c2", "")),
-            c3=validate_single_answer(answer.c3, subquestions.get("c3", ""))
+            c3=validate_single_answer(answer.c3, subquestions.get("c3", "")),
         )
 
         return validated_answer
@@ -297,6 +370,7 @@ Examples of correct answers:
         Returns:
             True if format is valid
         """
+
         def is_valid_format(text: str) -> bool:
             """Check if text matches allowed format."""
             if not text:
@@ -323,13 +397,18 @@ Examples of correct answers:
                     return True
 
             # If no uppercase words, check if it's a single word
-            if len(text.split()) == 1 and text.replace(".", "", 1).replace("-", "", 1).isdigit():
+            if (
+                len(text.split()) == 1
+                and text.replace(".", "", 1).replace("-", "", 1).isdigit()
+            ):
                 return True
 
             return False
 
-        return all([
-            is_valid_format(answer.c1),
-            is_valid_format(answer.c2),
-            is_valid_format(answer.c3)
-        ])
+        return all(
+            [
+                is_valid_format(answer.c1),
+                is_valid_format(answer.c2),
+                is_valid_format(answer.c3),
+            ]
+        )
