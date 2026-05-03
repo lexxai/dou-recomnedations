@@ -91,6 +91,10 @@ VALIDATION RULE:
 
 EXAMPLE (STRICT):
 {"c1":"комунікація","c2":"maven","c3":"Any"}
+
+Return ONLY valid JSON.
+Do NOT include explanations, comments, or text before or after JSON.
+Do NOT include keys outside: c1, c2, c3.
 """
 
 
@@ -228,7 +232,7 @@ SUB-QUESTIONS:
 {subquestion_text}
 
 INSTRUCTIONS:
-{INSTRUCTIONS_2}
+{INSTRUCTIONS_3}
 
 """
 
@@ -254,34 +258,33 @@ INSTRUCTIONS:
                         response = self.client.chat.completions.create(
                             model=model,
                             messages=messages,
-                            temperature=self.temperature,
+                            temperature=self.temperature + 0.05,
                             # stop=["\n\n", "}"],
+                            stop=["Explanation:", "\n\n", "Here are"],
                         )
-                        break
-                    except OpenAIError as e:
+
+                        if response:
+                            # print(messages)
+                            # print(response)
+                            text: str = response.choices[0].message.content or ""
+                            text = (
+                                text.replace("```json", "").replace("```", "").strip()
+                            )
+                            print(text)
+
+                            result = Answer(**json.loads(text))
+                            break
+                    except Exception as e:
                         retry_count += 1
                         model = next(models)
                         logger.info(f"Next model is rotated: {model}. {e}")
-
-                if response:
-                    print(messages)
-                    print(response)
-                    text: str = response.choices[0].message.content or ""
-                    text = text.replace("```json", "").replace("```", "").strip()
-                    print(text)
-
-                    result = Answer(**json.loads(text))
 
             elif self.provider == "gemini":
                 # Gemini doesn't support structured output directly, so we use JSON mode
                 # First, create a response schema
                 retry_count = 0
                 max_retries = 30
-                models_list = self.model.split(",") + [
-                    # "gemma-4-31b-it",
-                    "gemma-4-26b-a4b-it",
-                    "gemini-3.1-flash-lite-preview",
-                ]
+                models_list = self.model.split(",")
                 models = cycle(models_list)
                 model = next(models)
                 while True:

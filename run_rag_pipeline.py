@@ -84,6 +84,7 @@ def main():
         type=str,
         choices=["openai", "gemini"],
         default="openai",
+        # default="gemini",
         help="LLM provider (openai or gemini, default: openai)",
     )
     parser.add_argument(
@@ -92,7 +93,8 @@ def main():
         default="llama3.1:8b",
         # default="gemini-3.1-flash-lite-preview",
         # default="gemma-4-31b-it",
-        help="model name (default: llama3.1:8b)",
+        # default=gemma-4-31b-it,gemma-4-26b-a4b-it,gemini-3.1-flash-lite-preview
+        help="model name or comma separated list of models for fallback (default: llama3.1:8b)",
     )
 
     args = parser.parse_args()
