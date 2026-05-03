@@ -16,84 +16,82 @@ sys.path.insert(0, str(Path(__file__).parent))
 from src.orchestrator import RAGOrchestrator
 
 
-
 def main():
     parser = argparse.ArgumentParser(
         description="RAG Pipeline for DOU Articles - Generate answers from DOU corpus"
     )
     parser.add_argument(
-        "--test",
-        action="store_true",
-        help="Run on test_questions.jsonl"
+        "--test", action="store_true", help="Run on test_questions.jsonl"
     )
     parser.add_argument(
         "--calibrate",
         action="store_true",
-        help="Run on example_questions.jsonl for calibration"
+        help="Run on example_questions.jsonl for calibration",
     )
     parser.add_argument(
         "--output",
         type=str,
         default="ua-agent-builder-lab-dev-track/sample_submission.csv",
-        help="Output path for results (default: ua-agent-builder-lab-dev-track/sample_submission.csv)"
+        help="Output path for results (default: ua-agent-builder-lab-dev-track/sample_submission.csv)",
     )
     parser.add_argument(
         "--questions",
         type=str,
         default="ua-agent-builder-lab-dev-track/test_questions.jsonl",
-        help="Path to questions file (default: ua-agent-builder-lab-dev-track/test_questions.jsonl)"
+        help="Path to questions file (default: ua-agent-builder-lab-dev-track/test_questions.jsonl)",
     )
     parser.add_argument(
         "--articles",
         type=str,
         default="ua-agent-builder-lab-dev-track/dou_articles.jsonl",
-        help="Path to articles file (default: ua-agent-builder-lab-dev-track/dou_articles.jsonl)"
+        help="Path to articles file (default: ua-agent-builder-lab-dev-track/dou_articles.jsonl)",
     )
     parser.add_argument(
         "--no-rerank",
         action="store_true",
-        help="Disable reranking for faster processing"
+        help="Disable reranking for faster processing",
     )
     parser.add_argument(
         "--initial-top-k",
         type=int,
         default=20,
-        help="Initial number of chunks to retrieve (default: 20)"
+        help="Initial number of chunks to retrieve (default: 20)",
     )
     parser.add_argument(
         "--final-top-k",
         type=int,
         default=5,
-        help="Number of chunks after reranking (default: 5)"
+        help="Number of chunks after reranking (default: 5)",
     )
     parser.add_argument(
         "--build-only",
         action="store_true",
-        help="Build index only, don't process questions"
+        help="Build index only, don't process questions",
     )
     parser.add_argument(
         "--validate",
         action="store_true",
-        help="Validate results against ground truth (only for calibration)"
+        help="Validate results against ground truth (only for calibration)",
     )
     parser.add_argument(
         "--ground-truth",
         type=str,
         default="ua-agent-builder-lab-dev-track/example_questions.jsonl",
-        help="Path to ground truth for validation (default: ua-agent-builder-lab-dev-track/example_questions.jsonl)"
+        help="Path to ground truth for validation (default: ua-agent-builder-lab-dev-track/example_questions.jsonl)",
     )
     parser.add_argument(
         "--provider",
         type=str,
         choices=["openai", "gemini"],
         default="gemini",
-        help="LLM provider (openai or gemini, default: gemini)"
+        help="LLM provider (openai or gemini, default: gemini)",
     )
     parser.add_argument(
         "--gemini-model",
         type=str,
-        default="gemini-3.1-flash-lite-preview",
-        help="Gemini model name (default: gemini-3.1-flash-lite-preview)"
+        # default="gemini-3.1-flash-lite-preview",
+        default="gemma-4-31b-it",
+        help="Gemini model name (default: gemini-3.1-flash-lite-preview)",
     )
 
     args = parser.parse_args()
@@ -117,7 +115,7 @@ def main():
         initial_top_k=args.initial_top_k,
         final_top_k=args.final_top_k,
         provider=args.provider,
-        gemini_model=args.gemini_model if args.provider == "gemini" else None
+        llm_model=args.gemini_model if args.provider == "gemini" else None,
     )
 
     # Build index if requested or if it doesn't exist
@@ -147,21 +145,22 @@ def main():
         results, metrics = orchestrator.calibrate(
             questions_path=args.questions,
             output_path=args.output,
-            ground_truth_path=args.ground_truth
+            ground_truth_path=args.ground_truth,
         )
         print(f"\nCalibration complete!")
         print(f"Exact match: {metrics['exact_match']}/{metrics['total_questions']}")
         print(f"Exact match rate: {metrics['exact_match_rate']:.2%}")
         print(f"Claim accuracies:")
         for key, metric in metrics["metrics_by_claim"].items():
-            print(f"  {key}: {metric['accuracy']:.2%} ({metric['correct']}/{metric['total']})")
+            print(
+                f"  {key}: {metric['accuracy']:.2%} ({metric['correct']}/{metric['total']})"
+            )
 
     # Run test if requested
     elif args.test:
         print("\nRunning on test_questions.jsonl...")
         results = orchestrator.process_questions(
-            questions_path=args.questions,
-            output_path=args.output
+            questions_path=args.questions, output_path=args.output
         )
         print(f"\nDone! Generated {len(results)} results")
         print(f"Results saved to: {args.output}")
@@ -174,7 +173,9 @@ def main():
         print(f"Exact match rate: {metrics['exact_match_rate']:.2%}")
         print(f"Claim accuracies:")
         for key, metric in metrics["metrics_by_claim"].items():
-            print(f"  {key}: {metric['accuracy']:.2%} ({metric['correct']}/{metric['total']})")
+            print(
+                f"  {key}: {metric['accuracy']:.2%} ({metric['correct']}/{metric['total']})"
+            )
 
 
 if __name__ == "__main__":

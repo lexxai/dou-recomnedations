@@ -29,7 +29,7 @@ class RAGOrchestrator:
         initial_top_k: int = 20,
         final_top_k: int = 5,
         provider: str = "gemini",
-        gemini_model: str = "gemini-3.1-flash-lite-preview",
+        llm_model: str = "gemini-3.1-flash-lite-preview",
     ):
         """
         Initialize RAG orchestrator.
@@ -45,7 +45,7 @@ class RAGOrchestrator:
             initial_top_k: Initial number of chunks to retrieve
             final_top_k: Number of chunks after reranking
             provider: LLM provider - "openai" or "gemini"
-            gemini_model: Gemini model name (e.g., "gemini-2.0-flash-exp")
+            llm_model: Gemini model name (e.g., "gemini-2.0-flash-exp")
         """
         self.articles_path = articles_path
         self.output_path = output_path
@@ -53,7 +53,7 @@ class RAGOrchestrator:
         self.initial_top_k = initial_top_k
         self.final_top_k = final_top_k
         self.provider = provider
-        self.gemini_model = gemini_model
+        self.llm_model = llm_model
 
         # Initialize components if not provided
         if embedding_service is None:
@@ -74,10 +74,7 @@ class RAGOrchestrator:
             self.reranker = reranker
 
         if generator is None:
-            self.generator = Generator(
-                provider=provider,
-                model=gemini_model if provider == "gemini" else "gpt-4o-mini",
-            )
+            self.generator = Generator(provider=provider, model=llm_model)
         else:
             self.generator = generator
 
@@ -233,6 +230,12 @@ class RAGOrchestrator:
                         "c3": "",
                     }
                 )
+                if i // 10:
+                    # Save results
+                    if output_path:
+                        self.save_results(results, output_path)
+                    elif self.output_path:
+                        self.save_results(results, self.output_path)
 
         # Save results
         if output_path:

@@ -1,5 +1,7 @@
 # RAG Pipeline for DOU Articles
 
+https://www.kaggle.com/competitions/ua-agent-builder-lab-dev-track/overview
+
 End-to-end Retrieval Augmented Generation pipeline for answering questions from a corpus of 3,851 DOU (dou.ua) articles.
 
 ## Overview

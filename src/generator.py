@@ -1,6 +1,8 @@
 """Generator for constrained LLM output."""
 
 import random
+import os
+from itertools import cycle
 from time import sleep
 from typing import Dict, Any, Optional, List
 
@@ -43,7 +45,8 @@ class Generator:
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model: str = "gemini-3.1-flash-lite-preview",
+        # model: str = "gemini-3.1-flash-lite-preview",
+        model: str = "gemma-4-31b-it",
         temperature: float = 0.0,
         provider: str = "gemini",
     ):
@@ -68,8 +71,6 @@ class Generator:
                 )
 
             if api_key is None:
-                import os
-
                 api_key = os.getenv("OPENAI_API_KEY")
 
             if not api_key:
@@ -77,7 +78,9 @@ class Generator:
                     "OpenAI API key not provided. Set OPENAI_API_KEY environment variable"
                 )
 
-            self.client = OpenAI(api_key=api_key)
+            base_url = os.getenv("OPENAI_BASE_URL")
+
+            self.client = OpenAI(api_key=api_key, base_url=base_url)
 
         elif self.provider == "gemini":
             if not GEMINI_AVAILABLE:
@@ -86,7 +89,6 @@ class Generator:
                 )
 
             if api_key is None:
-                import os
 
                 api_key = os.getenv("GEMINI_API_KEY")
 
@@ -191,11 +193,18 @@ Examples of correct answers:
                 # First, create a response schema
                 retry_count = 0
                 max_retries = 30
-                sleep(2)
+                models_list = (
+                    self.model,
+                    # "gemma-4-31b-it",
+                    "gemma-4-26b-a4b-it",
+                    "gemini-3.1-flash-lite-preview",
+                )
+                models = cycle(models_list)
+                model = next(models)
                 while True:
                     try:
                         response = self.client.models.generate_content(
-                            model=self.model,
+                            model=model,
                             contents=user_prompt,
                             config={  # Note: in new SDK, use 'config' or direct params
                                 "system_instruction": system_prompt,
@@ -210,17 +219,21 @@ Examples of correct answers:
                         if code_error == 429:
                             # This catches the 429 error
                             retry_count += 1
+                            model = next(models)
+                            logger.info(f"Next model is rotated: {model}")
+
                             if retry_count > max_retries:
                                 raise Exception("Max retries exceeded for 429 error.")
 
-                            # Exponential backoff: 2^retry_count + random jitter
-                            # e.g., 2s, 4s, 8s, 16s...
-                            sleep_time = (4**retry_count) + random.uniform(0, 1)
-                            # sleep_time = 4.5
-                            print(
-                                f"Rate limit hit. Retrying in {sleep_time:.2f} seconds..."
-                            )
-                            sleep(sleep_time)
+                            if retry_count > 1:
+                                # Exponential backoff: 2^retry_count + random jitter
+                                # e.g., 2s, 4s, 8s, 16s...
+                                sleep_time = (2**retry_count) + random.uniform(0, 1)
+                                # sleep_time = 4.5
+                                print(
+                                    f"Rate limit hit. Retrying in {sleep_time:.2f} seconds..."
+                                )
+                                sleep(sleep_time)
                         else:
                             # Exponential backoff: 2^retry_count + random jitter
                             # e.g., 2s, 4s, 8s, 16s...
