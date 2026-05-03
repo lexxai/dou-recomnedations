@@ -230,7 +230,7 @@ class RAGOrchestrator:
                         "c3": "",
                     }
                 )
-                if i // 10:
+                if i % 10 == 0:
                     # Save results
                     if output_path:
                         self.save_results(results, output_path)
