@@ -1,4 +1,5 @@
 """Orchestrator for the RAG pipeline."""
+
 import json
 import csv
 from pathlib import Path
@@ -28,7 +29,7 @@ class RAGOrchestrator:
         initial_top_k: int = 20,
         final_top_k: int = 5,
         provider: str = "gemini",
-        gemini_model: str = "gemini-3.1-flash-lite-preview"
+        gemini_model: str = "gemini-3.1-flash-lite-preview",
     ):
         """
         Initialize RAG orchestrator.
@@ -75,7 +76,7 @@ class RAGOrchestrator:
         if generator is None:
             self.generator = Generator(
                 provider=provider,
-                model=gemini_model if provider == "gemini" else "gpt-4o-mini"
+                model=gemini_model if provider == "gemini" else "gpt-4o-mini",
             )
         else:
             self.generator = generator
@@ -117,7 +118,7 @@ class RAGOrchestrator:
         question_id: str,
         question: str,
         subquestions: Dict[str, str],
-        lang: Optional[str] = None
+        lang: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Process a single query through the RAG pipeline.
@@ -137,7 +138,10 @@ class RAGOrchestrator:
 
         # Step 1: Retrieve context (with reranking)
         retriever = Retriever(self.embedding_service, initial_top_k=self.initial_top_k)
-        retrieval_result = retriever.retrieve(question, top_k=self.final_top_k)
+        retrieval_result = retriever.retrieve(
+            question,
+            top_k=self.initial_top_k if self.use_reranker else self.final_top_k,
+        )
 
         chunks = retrieval_result["context"]
         source_urls = retrieval_result["source_urls"]
@@ -146,16 +150,17 @@ class RAGOrchestrator:
         if self.use_reranker and chunks:
             logger.info("Applying reranking...")
             rerank_result = self.reranker.rerank_combined(
-                question, chunks, metadatas=retrieval_result["metadatas"], top_k=self.final_top_k
+                question,
+                chunks,
+                metadatas=retrieval_result.get("metadatas"),
+                top_k=self.final_top_k,
             )
-            chunks = rerank_result["context"]
-            source_urls = rerank_result["source_urls"]
+            chunks = rerank_result.get("context")
+            source_urls = rerank_result.get("source_urls")
 
         # Step 3: Generate answers
         answer = self.generator.generate_answers(
-            query=question,
-            subquestions=subquestions,
-            context=chunks
+            query=question, subquestions=subquestions, context=chunks
         )
 
         result = {
@@ -163,10 +168,12 @@ class RAGOrchestrator:
             "source_urls": "|".join(source_urls),
             "c1": answer.c1,
             "c2": answer.c2,
-            "c3": answer.c3
+            "c3": answer.c3,
         }
 
-        logger.info(f"Generated answers for {question_id}: {result['c1']}, {result['c2']}, {result['c3']}")
+        logger.info(
+            f"Generated answers for {question_id}: {result['c1']}, {result['c2']}, {result['c3']}"
+        )
 
         return result
 
@@ -174,7 +181,7 @@ class RAGOrchestrator:
         self,
         questions_path: str,
         output_path: Optional[str] = None,
-        question_ids: Optional[List[str]] = None
+        question_ids: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Process multiple questions and save results.
@@ -195,7 +202,9 @@ class RAGOrchestrator:
 
         # Filter by question IDs if specified
         if question_ids:
-            all_questions = [q for q in all_questions if q.get("question_id") in question_ids]
+            all_questions = [
+                q for q in all_questions if q.get("question_id") in question_ids
+            ]
 
         # Process each question
         results = []
@@ -215,13 +224,15 @@ class RAGOrchestrator:
                 logger.error(f"Error processing {question_id}: {e}")
 
                 # Append empty result for failed question
-                results.append({
-                    "question_id": question_id,
-                    "source_urls": "",
-                    "c1": "",
-                    "c2": "",
-                    "c3": ""
-                })
+                results.append(
+                    {
+                        "question_id": question_id,
+                        "source_urls": "",
+                        "c1": "",
+                        "c2": "",
+                        "c3": "",
+                    }
+                )
 
         # Save results
         if output_path:
@@ -242,7 +253,7 @@ class RAGOrchestrator:
         logger = __import__("logging").getLogger(__name__)
 
         # Write to CSV
-        with open(output_path, 'w', newline='', encoding='utf-8') as f:
+        with open(output_path, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
 
             # Write header
@@ -250,17 +261,21 @@ class RAGOrchestrator:
 
             # Write results
             for result in results:
-                writer.writerow([
-                    result["question_id"],
-                    result["source_urls"],
-                    result["c1"],
-                    result["c2"],
-                    result["c3"]
-                ])
+                writer.writerow(
+                    [
+                        result["question_id"],
+                        result["source_urls"],
+                        result["c1"],
+                        result["c2"],
+                        result["c3"],
+                    ]
+                )
 
         logger.info(f"Saved {len(results)} results to {output_path}")
 
-    def validate_results(self, results_path: str, ground_truth_path: str) -> Dict[str, Any]:
+    def validate_results(
+        self, results_path: str, ground_truth_path: str
+    ) -> Dict[str, Any]:
         """
         Validate results against ground truth.
 
@@ -275,7 +290,7 @@ class RAGOrchestrator:
 
         # Load results
         results = []
-        with open(results_path, 'r', encoding='utf-8') as f:
+        with open(results_path, "r", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 results.append(row)
@@ -311,26 +326,35 @@ class RAGOrchestrator:
                     correct[key] += 1
 
             # Exact match if all three are correct
-            if total["c1"] and correct["c1"] == total["c1"] and \
-               total["c2"] and correct["c2"] == total["c2"] and \
-               total["c3"] and correct["c3"] == total["c3"]:
+            if (
+                total["c1"]
+                and correct["c1"] == total["c1"]
+                and total["c2"]
+                and correct["c2"] == total["c2"]
+                and total["c3"]
+                and correct["c3"] == total["c3"]
+            ):
                 exact_match += 1
 
         metrics = {
             "total_questions": total_questions,
             "exact_match": exact_match,
-            "exact_match_rate": exact_match / total_questions if total_questions > 0 else 0,
+            "exact_match_rate": (
+                exact_match / total_questions if total_questions > 0 else 0
+            ),
             "metrics_by_claim": {
                 key: {
                     "correct": correct[key],
                     "total": total[key],
-                    "accuracy": correct[key] / total[key] if total[key] > 0 else 0
+                    "accuracy": correct[key] / total[key] if total[key] > 0 else 0,
                 }
                 for key in ["c1", "c2", "c3"]
-            }
+            },
         }
 
-        logger.info(f"Validation complete: Exact match {exact_match}/{total_questions} ({metrics['exact_match_rate']:.2%})")
+        logger.info(
+            f"Validation complete: Exact match {exact_match}/{total_questions} ({metrics['exact_match_rate']:.2%})"
+        )
 
         return metrics
 
@@ -354,9 +378,13 @@ class RAGOrchestrator:
         metrics = self.validate_results(output_path, ground_truth_path)
 
         logger.info("Calibration complete!")
-        logger.info(f"Exact match: {metrics['exact_match']}/{metrics['total_questions']}")
+        logger.info(
+            f"Exact match: {metrics['exact_match']}/{metrics['total_questions']}"
+        )
         logger.info(f"Claim accuracies:")
         for key, metric in metrics["metrics_by_claim"].items():
-            logger.info(f"  {key}: {metric['accuracy']:.2%} ({metric['correct']}/{metric['total']})")
+            logger.info(
+                f"  {key}: {metric['accuracy']:.2%} ({metric['correct']}/{metric['total']})"
+            )
 
         return results, metrics
