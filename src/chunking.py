@@ -1,4 +1,5 @@
 """Text chunking for document processing."""
+
 import re
 from typing import List, Dict, Any
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -9,10 +10,10 @@ class TextChunker:
 
     def __init__(
         self,
-        chunk_size: int = 400,
-        chunk_overlap: int = 40,
+        chunk_size: int = 2000,
+        chunk_overlap: int = 200,
         separators: List[str] = None,
-        normalize: bool = True
+        normalize: bool = True,
     ):
         """
         Initialize text chunker.
@@ -24,7 +25,7 @@ class TextChunker:
             normalize: Whether to normalize text (collapse whitespace, lowercase, clean non-essential chars)
         """
         if separators is None:
-            separators = ["\n\n", "\n", ". ", " ", ""]
+            separators = [".\n", "!\n", "?\n"]
 
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
@@ -55,17 +56,17 @@ class TextChunker:
         # Lowercase text
         text = text.lower()
 
-        text  =text.replace('\xa0', ' ')
+        text = text.replace("\xa0", " ")
 
         # Collapse multiple whitespaces (spaces, tabs, newlines) to single space
-        text = re.sub(r'\s+', ' ', text)
+        text = re.sub(r"\s+", " ", text)
 
         # Clean non-essential characters (keep Ukrainian letters, numbers, basic punctuation)
         # Keep: a-z, 0-9, а-яїєґ, А-ЯЇЄҐ, ., ,, ?, !, :, -, (, )
-        text = re.sub(r'[^\wа-яїєґА-ЯЇЄҐ\s.,!?:\-()]', ' ', text)
+        text = re.sub(r"[^\wа-яїєґА-ЯЇЄҐ\s.,!?:\-()]", " ", text)
 
         # Remove multiple spaces again after cleaning
-        text = re.sub(r'\s+', ' ', text).strip()
+        text = re.sub(r"\s+", " ", text).strip()
 
         return text
 
@@ -81,7 +82,7 @@ class TextChunker:
             List of dictionaries with 'text' and 'metadata' keys
         """
         # Normalize text before splitting
-        text = self.normalize_text(text)
+        # text = self.normalize_text(text)
 
         chunks = self.splitter.split_text(text)
 
@@ -91,10 +92,9 @@ class TextChunker:
             chunk_metadata["chunk_index"] = i
             chunk_metadata["total_chunks"] = len(chunks)
 
-            chunked_data.append({
-                "text": chunk,
-                "metadata": chunk_metadata
-            })
+            chunk = self.normalize_text(chunk)
+
+            chunked_data.append({"text": chunk, "metadata": chunk_metadata})
 
         return chunked_data
 
@@ -115,7 +115,7 @@ class TextChunker:
                 "url": article.url,
                 "title": article.title,
                 "author": article.author,
-                "source": "dou_articles"
+                "source": "dou_articles",
             }
 
             chunks = self.chunk_text(article.text, article_metadata)

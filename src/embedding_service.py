@@ -1,4 +1,5 @@
 """Embedding service using ChromaDB vector database."""
+
 from typing import List, Dict, Any, Optional
 import chromadb
 from chromadb.utils import embedding_functions
@@ -16,10 +17,10 @@ class EmbeddingService:
         self,
         # model_name: str = "all-MiniLM-L6-v2",
         # model_name: str = "paraphrase-multilingual-MiniLM-L12-v2",
-        model_name: str = "paraphrase-multilingual:latest",
+        model_name: str = "qwen3-embedding:4b",
         collection_name: str = "dou_articles",
         persist_directory: str = None,
-        device: str = "cpu"
+        device: str = "cpu",
     ):
         """
         Initialize embedding service.
@@ -33,7 +34,8 @@ class EmbeddingService:
         self.model_name = model_name
         self.model = None
         self.embedding_function = None
-        self.collection_name = collection_name
+        # self.collection_name = collection_name
+        self.collection_name = f"{collection_name}_{model_name}"
 
         # Initialize persistent directory
         if persist_directory is None:
@@ -53,7 +55,7 @@ class EmbeddingService:
         # self.model = SentenceTransformer(model_name, device=device)
 
         # self.embedding_dimension = self.model.get_embedding_dimension()
-        self.embedding_dimension = 384 # ChromaDB internally
+        self.embedding_dimension = 2560  # ChromaDB internally
 
         # embedding_function = embedding_functions.SentenceTransformerEmbeddingFunction(
         #     model_name=model_name
@@ -62,8 +64,7 @@ class EmbeddingService:
         #     api_key="YOUR_GOOGLE_API_KEY"
         # )
         self.embedding_function = embedding_functions.OllamaEmbeddingFunction(
-            url="http://localhost:11434",
-            model_name=model_name
+            url="http://localhost:11434", model_name=model_name, timeout=600
         )
 
         # DANGER!!!  IT DELETES ALL DATA OF CHUNKS
@@ -78,13 +79,12 @@ class EmbeddingService:
             self.collection = self.client.get_or_create_collection(
                 name=collection_name,
                 metadata={"hnsw:space": "cosine"},
-                embedding_function=self.embedding_function
+                embedding_function=self.embedding_function,
             )
         else:
             # Built ONXX  "all-MiniLM-L6-v2" - 384 model
             self.collection = self.client.get_or_create_collection(
-                name=collection_name,
-                metadata={"hnsw:space": "cosine"}
+                name=collection_name, metadata={"hnsw:space": "cosine"}
             )
 
         logger.info(f"Embedding dimension: {self.embedding_dimension}")
@@ -100,10 +100,12 @@ class EmbeddingService:
             List of embedding vectors
         """
         if self.model:
-            return self.model.encode(texts, convert_to_numpy=True, normalize_embeddings=True).tolist()
+            return self.model.encode(
+                texts, convert_to_numpy=True, normalize_embeddings=True
+            ).tolist()
         elif self.embedding_function is not None:
             result = self.embedding_function(texts)
-            return result #noqa
+            return result  # noqa
         return []
 
     def ingest_chunks(self, chunks: List[Dict[str, Any]]):
@@ -117,7 +119,7 @@ class EmbeddingService:
             logger.warning("No chunks to ingest")
             return
 
-    def ingest_chunks(self, chunks: List[Dict[str, Any]], batch_size: int = 1000):
+    def ingest_chunks(self, chunks: List[Dict[str, Any]], batch_size: int = 250):
         """
         Ingest chunks into the vector database in batches.
 
@@ -130,9 +132,13 @@ class EmbeddingService:
             return
 
         total_chunks = len(chunks)
-        logger.info(f"Starting ingestion of {total_chunks} chunks into ChromaDB with batch size {batch_size}.")
+        logger.info(
+            f"Starting ingestion of {total_chunks} chunks into ChromaDB with batch size {batch_size}."
+        )
 
-        batches = [chunks[i:i + batch_size] for i in range(0, total_chunks, batch_size)]
+        batches = [
+            chunks[i : i + batch_size] for i in range(0, total_chunks, batch_size)
+        ]
         total_ingested = 0
 
         for i, batch in enumerate(batches):
@@ -148,18 +154,17 @@ class EmbeddingService:
             ids = [f"chunk_{start_index + j}" for j in range(batch_size_actual)]
 
             logger.info(
-                f"Processing batch {i + 1}/{len(batches)}: {batch_size_actual} chunks (Total: {start_index + batch_size_actual}/{total_chunks})")
+                f"Processing batch {i + 1}/{len(batches)}: {batch_size_actual} chunks (Total: {start_index + batch_size_actual}/{total_chunks})"
+            )
             logger.debug(f"collection add texts[:2]: {texts[:2]}")
             logger.debug(f"collection add ids[:2]: {ids[:2]}")
             logger.debug(f"collection add metadatas[:2]: {metadatas[:2]}")
 
             try:
-                self.collection.add(
-                    documents=texts,
-                    metadatas=metadatas,
-                    ids=ids
+                self.collection.add(documents=texts, metadatas=metadatas, ids=ids)
+                logger.info(
+                    f"Successfully added batch {i + 1} of {batch_size_actual} chunks."
                 )
-                logger.info(f"Successfully added batch {i + 1} of {batch_size_actual} chunks.")
             except Exception as e:
                 logger.error(f"Error adding batch {i + 1}: {e}")
                 # Depending on the error, you might want to break or continue
@@ -182,7 +187,7 @@ class EmbeddingService:
         self,
         query_text: str,
         n_results: int = 5,
-        where: Optional[Dict[str, Any]] = None
+        where: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Query the vector database for similar documents.
@@ -198,15 +203,11 @@ class EmbeddingService:
         query_embedding = self.get_embeddings([query_text])[0]
         if len(query_embedding):
             results = self.collection.query(
-                query_embeddings=[query_embedding],
-                n_results=n_results,
-                where=where
+                query_embeddings=[query_embedding], n_results=n_results, where=where
             )
         else:
             results = self.collection.query(
-                query_texts=[query_text],
-                n_results=n_results,
-                where=where
+                query_texts=[query_text], n_results=n_results, where=where
             )
 
         # logger.info(f"Query {results=}")
@@ -214,17 +215,14 @@ class EmbeddingService:
         respopnse = {
             "documents": results["documents"][0] if results.get("documents") else [],
             "metadatas": results["metadatas"][0] if results.get("metadatas") else [],
-            "distances": results["distances"][0] if results.get("distances") else []
+            "distances": results["distances"][0] if results.get("distances") else [],
         }
         # logger.info(f"Query {respopnse=}")
 
         return respopnse
 
     def get_relevant_context(
-        self,
-        query_text: str,
-        n_results: int = 5,
-        include_metadata: bool = True
+        self, query_text: str, n_results: int = 5, include_metadata: bool = True
     ) -> Dict[str, Any]:
         """
         Get relevant context and metadata for a query.
@@ -255,7 +253,7 @@ class EmbeddingService:
         output = {
             "context": context,
             "source_urls": source_urls,
-            "metadatas":  metadatas
+            "metadatas": metadatas,
         }
 
         return output
@@ -265,7 +263,6 @@ class EmbeddingService:
         logger.info("Clearing collection")
         self.client.delete_collection(name=self.collection_name)
         self.collection = self.client.get_or_create_collection(
-            name=self.collection_name,
-            metadata={"hnsw:space": "cosine"}
+            name=self.collection_name, metadata={"hnsw:space": "cosine"}
         )
         logger.info("Collection cleared")

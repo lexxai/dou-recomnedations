@@ -1,8 +1,12 @@
 """Data loader for DOU articles JSONL files."""
+
 import json
+import re
 from pathlib import Path
 from typing import List, Dict, Any
 from dataclasses import dataclass
+
+import unicodedata
 
 from normalization import _normalize_input
 
@@ -10,6 +14,7 @@ from normalization import _normalize_input
 @dataclass
 class Article:
     """Represents a single DOU article."""
+
     url: str
     text: str
     title: str
@@ -23,12 +28,46 @@ class Article:
             "text": self.text,
             "title": self.title,
             "author": self.author,
-            "stats": self.stats
+            "stats": self.stats,
         }
 
-def clear_text(text: str):
-    return _normalize_input(text)
 
+def clear_nbsp(text: str):
+    return text.replace("\xa0", " ")
+
+
+def clear_text_dou(text: str):
+    text = clear_nbsp(text)
+    text = clean_dou(text)
+    return text
+
+
+def clean_dou(text: str):
+    text = text.split("\nВсе про українське ІТ", maxsplit=1)[0].strip()
+    text = text.split("\n👉 Підписуйтеся", maxsplit=1)[0].strip()
+    text = clear_text(text)
+    return text
+
+
+def clear_spaces(text):
+    text = re.sub(r"\s+", " ", text, flags=re.UNICODE).strip().lower()
+    return text
+
+
+def clear_text(text: str):
+    text = clear_nbsp(text)
+    text = unicodedata.normalize("NFKC", text)
+    text = (
+        text.replace("’", "'")
+        .replace("`", "'")
+        .replace("ʼ", "'")
+        .replace("‘", "'")
+        .replace("‛", "'")
+        .replace("–", "-")
+        .replace("—", "-")
+        .replace("−", "-")
+    )
+    return text
 
 
 def load_articles(jsonl_path: str) -> List[Article]:
@@ -50,7 +89,7 @@ def load_articles(jsonl_path: str) -> List[Article]:
         raise FileNotFoundError(f"Article file not found: {jsonl_path}")
 
     articles = []
-    with open(path, 'r', encoding='utf-8') as f:
+    with open(path, "r", encoding="utf-8") as f:
         for line_num, line in enumerate(f, 1):
             line = line.strip()
             if not line:
@@ -58,14 +97,19 @@ def load_articles(jsonl_path: str) -> List[Article]:
 
             try:
                 data = json.loads(line)
+                author = data.get("author", "")
+                if isinstance(author, dict):
+                    author = author.get("name", "")
+
                 article = Article(
                     url=data.get("url", ""),
-                    text=clear_text(data.get("text", "")),
+                    text=clear_text_dou(data.get("text", "")),
                     title=clear_text(data.get("title", "")),
-                    author=data.get("author", {}).get("name", "") if isinstance(data.get("author"), dict) else "",
-                    stats=data.get("stats", {})
+                    author=author.strip(),
+                    stats=data.get("stats", {}),
                 )
-                articles.append(article)
+                if article.text and article.title:
+                    articles.append(article)
             except json.JSONDecodeError as e:
                 print(f"Warning: Failed to parse line {line_num}: {e}")
                 continue
@@ -89,7 +133,7 @@ def load_question(jsonl_path: str, question_id: str) -> Dict[str, Any]:
     if not path.exists():
         raise FileNotFoundError(f"Question file not found: {jsonl_path}")
 
-    with open(path, 'r', encoding='utf-8') as f:
+    with open(path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -120,7 +164,7 @@ def load_all_questions(jsonl_path: str) -> List[Dict[str, Any]]:
         raise FileNotFoundError(f"Question file not found: {jsonl_path}")
 
     questions = []
-    with open(path, 'r', encoding='utf-8') as f:
+    with open(path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
