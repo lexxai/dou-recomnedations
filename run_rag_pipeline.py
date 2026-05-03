@@ -83,15 +83,16 @@ def main():
         "--provider",
         type=str,
         choices=["openai", "gemini"],
-        default="gemini",
-        help="LLM provider (openai or gemini, default: gemini)",
+        default="openai",
+        help="LLM provider (openai or gemini, default: openai)",
     )
     parser.add_argument(
-        "--gemini-model",
+        "--llm-model",
         type=str,
+        default="llama3.1:8b",
         # default="gemini-3.1-flash-lite-preview",
-        default="gemma-4-31b-it",
-        help="Gemini model name (default: gemini-3.1-flash-lite-preview)",
+        # default="gemma-4-31b-it",
+        help="model name (default: llama3.1:8b)",
     )
 
     args = parser.parse_args()
@@ -115,7 +116,7 @@ def main():
         initial_top_k=args.initial_top_k,
         final_top_k=args.final_top_k,
         provider=args.provider,
-        llm_model=args.gemini_model if args.provider == "gemini" else None,
+        llm_model=args.llm_model,
     )
 
     # Build index if requested or if it doesn't exist

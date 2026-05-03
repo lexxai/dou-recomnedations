@@ -1,17 +1,19 @@
 """Generator for constrained LLM output."""
 
-import random
+import json
+import logging
 import os
+import random
 from itertools import cycle
 from time import sleep
 from typing import Dict, Any, Optional, List
 
-from dotenv import load_dotenv
-from pydantic import BaseModel, Field
-import logging
+from pydantic import BaseModel, Field, field_validator
+
+from normalization import normalize_claim_value
 
 try:
-    from openai import OpenAI
+    from openai import OpenAI, OpenAIError
 
     OPENAI_AVAILABLE = True
 except ImportError:
@@ -30,6 +32,67 @@ except ImportError:
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+INSTRUCTIONS_1 = """
+1. Answer each sub-question using ONLY the provided CONTEXT.
+2. Each answer MUST be maximally concise.
+3. Allowed formats: one word, one number, one 4-digit year, or one surname.
+4. Do not use filler words, phrases, conjunctions, or explanations.
+5. Return the answers as a JSON object with keys 'c1', 'c2', 'c3'.
+6. The answers must be in the same language as the sub-questions.
+7. Case-insensitive matching is allowed for years and surnames.
+
+Examples of correct answers:
+- c1: bank
+- c2: 2023
+- c3: apple
+"""
+
+
+INSTRUCTIONS_2 = """
+You are a deterministic extraction engine.
+
+TASK:
+Answer each sub-question using ONLY the CONTEXT.
+
+HARD RULES (NO EXCEPTIONS):
+- Each answer MUST be exactly ONE WORD.
+- NO spaces allowed in any answer.
+- NO phrases.
+- NO explanations.
+- If the context contains multiple words, reduce to ONE keyword.
+
+OUTPUT FORMAT (STRICT):
+Return ONLY this JSON object:
+{"c1":"...","c2":"...","c3":"..."}
+
+VALIDATION (MANDATORY):
+- If any value contains a space → REGENERATE.
+- If output is not valid JSON → REGENERATE.
+- If any value has more than one word → REGENERATE.
+
+EXTRACTION STRATEGY:
+- Prefer single nouns.
+- Normalize to one token (e.g., 'тип any' → 'Any', 'легка комунікація...' → 'комунікація').
+
+DO NOT BREAK RULES.
+"""
+
+INSTRUCTIONS_3 = """
+1. Answer each sub-question using ONLY the provided CONTEXT.
+2. Each answer MUST be EXACTLY ONE WORD (no spaces).
+3. If the answer in the context is a phrase, extract ONLY the single most representative keyword.
+4. Do NOT return phrases, sentences, or multiple words.
+5. Do NOT explain.
+6. Return ONLY a valid JSON object with keys 'c1', 'c2', 'c3'.
+7. Language must match the sub-questions.
+
+VALIDATION RULE:
+- If any answer contains a space → it is INVALID → regenerate.
+
+EXAMPLE (STRICT):
+{"c1":"комунікація","c2":"maven","c3":"Any"}
+"""
+
 
 class Answer(BaseModel):
     """Structured answer for sub-questions."""
@@ -37,6 +100,13 @@ class Answer(BaseModel):
     c1: str = Field(description="Answer for sub-question 1")
     c2: str = Field(description="Answer for sub-question 2")
     c3: str = Field(description="Answer for sub-question 3")
+
+    @field_validator("c1", "c2", "c3", mode="before")
+    @classmethod
+    def normalize_fields(cls, v: Any) -> str:
+        if not isinstance(v, str):
+            v = str(v)
+        return normalize_claim_value(v)
 
 
 class Generator:
@@ -158,47 +228,60 @@ SUB-QUESTIONS:
 {subquestion_text}
 
 INSTRUCTIONS:
-1. Answer each sub-question using ONLY the provided CONTEXT.
-2. Each answer MUST be maximally concise.
-3. Allowed formats: one word, one number, one 4-digit year, or one surname.
-4. Do not use filler words, phrases, conjunctions, or explanations.
-5. Return the answers as a JSON object with keys 'c1', 'c2', 'c3'.
-6. The answers must be in the same language as the sub-questions.
-7. Case-insensitive matching is allowed for years and surnames.
+{INSTRUCTIONS_2}
 
-Examples of correct answers:
-- c1: bank
-- c2: 2023
-- c3: apple
 """
 
-        logger.info(f"Generating answers with {self.provider} LLM")
-
+        context_size = len(system_prompt) + len(user_prompt)
+        logger.info(
+            f"Generating answers with '{self.provider.upper()}' LLM. {context_size=}"
+        )
+        result = {}
         try:
             if self.provider == "openai":
-                response = self.client.beta.chat.completions.parse(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    response_format=Answer,
-                    temperature=self.temperature,
-                )
+                retry_count = 0
+                max_retries = 30
+                models_list = self.model.split(",")
+                models = cycle(models_list)
+                model = next(models)
+                response = None
+                while True:
+                    try:
+                        messages = [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ]
+                        response = self.client.chat.completions.create(
+                            model=model,
+                            messages=messages,
+                            temperature=self.temperature,
+                            # stop=["\n\n", "}"],
+                        )
+                        break
+                    except OpenAIError as e:
+                        retry_count += 1
+                        model = next(models)
+                        logger.info(f"Next model is rotated: {model}. {e}")
 
-                result = response.choices[0].message.parsed
+                if response:
+                    print(messages)
+                    print(response)
+                    text: str = response.choices[0].message.content or ""
+                    text = text.replace("```json", "").replace("```", "").strip()
+                    print(text)
+
+                    result = Answer(**json.loads(text))
 
             elif self.provider == "gemini":
                 # Gemini doesn't support structured output directly, so we use JSON mode
                 # First, create a response schema
                 retry_count = 0
                 max_retries = 30
-                models_list = (
-                    self.model,
+                models_list = self.model.split(",") + [
                     # "gemma-4-31b-it",
                     "gemma-4-26b-a4b-it",
                     "gemini-3.1-flash-lite-preview",
-                )
+                ]
                 models = cycle(models_list)
                 model = next(models)
                 while True:
@@ -248,10 +331,9 @@ Examples of correct answers:
                         print(f"An unexpected error occurred: {e}")
                         raise e
 
-                result_text = response.text
-                import json
+                    result_text = response.text
 
-                result = Answer(**json.loads(result_text))
+                    result = Answer(**json.loads(result_text))
 
             logger.info(
                 f"Generated answers: c1={result.c1}, c2={result.c2}, c3={result.c3}"
